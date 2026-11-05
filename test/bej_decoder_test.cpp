@@ -197,7 +197,7 @@ TEST(BejDecoderSecurityTest, RealWithTooManyLeadingZeros)
     auto root = std::make_unique<RedfishPropertyParent>();
     bejTreeInitSet(root.get(), "DummySimple");
 
-    // 1.003 was randomely chosen
+    // 1.003 was randomly chosen
     auto real = std::make_unique<RedfishPropertyLeafReal>();
     bejTreeAddReal(root.get(), real.get(), "SampleRealProperty", 1.003);
 

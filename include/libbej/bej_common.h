@@ -228,7 +228,7 @@ struct BejPointerStackCallback
  * @param[in] numOfBytes - number of bytes belongs to the value. Maximum
  * number of bytes supported is 8. If numOfBytes > 8, the result is
  * undefined.
- * @return unsigend 64bit representation of the value.
+ * @return unsigned 64bit representation of the value.
  */
 uint64_t bejGetUnsignedInteger(const uint8_t* bytes, uint8_t numOfBytes);
 
@@ -236,7 +236,7 @@ uint64_t bejGetUnsignedInteger(const uint8_t* bytes, uint8_t numOfBytes);
  * @brief Get the value from nnint type.
  *
  * @param[in] nnint - nnint should be pointing to a valid nnint.
- * @return unsigend 64bit representation of the value.
+ * @return unsigned 64bit representation of the value.
  */
 uint64_t bejGetNnint(const uint8_t* nnint);
 
