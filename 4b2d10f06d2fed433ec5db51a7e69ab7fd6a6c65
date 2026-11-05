@@ -1,0 +1,7 @@
+Verified+1: OpenBMC CI <openbmcbump-ci@yahoo.com>
+Code-Review+2: Willy Tu <wltu@google.com>
+Submitted-by: Willy Tu <wltu@google.com>
+Submitted-at: Thu, 05 Nov 2026 17:52:32 +0000
+Reviewed-on: https://gerrit.openbmc.org/c/openbmc/libbej/+/96798
+Project: openbmc/libbej
+Branch: refs/heads/main
