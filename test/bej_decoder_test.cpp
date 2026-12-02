@@ -363,7 +363,7 @@ TEST(BejDecoderSecurityTest, InvalidSchemaDictionarySize)
 
     BejDictionaries dictionaries = {
         .schemaDictionary = inputsOrErr->schemaDictionary,
-        .schemaDictionarySize = 10,
+        .schemaDictionarySize = inputsOrErr->schemaDictionarySize - 1,
         .annotationDictionary = inputsOrErr->annotationDictionary,
         .annotationDictionarySize = inputsOrErr->annotationDictionarySize,
         .errorDictionary = inputsOrErr->errorDictionary,
@@ -384,7 +384,7 @@ TEST(BejDecoderSecurityTest, InvalidAnnotationDictionarySize)
         .schemaDictionary = inputsOrErr->schemaDictionary,
         .schemaDictionarySize = inputsOrErr->schemaDictionarySize,
         .annotationDictionary = inputsOrErr->annotationDictionary,
-        .annotationDictionarySize = 10,
+        .annotationDictionarySize = inputsOrErr->annotationDictionarySize - 1,
         .errorDictionary = inputsOrErr->errorDictionary,
         .errorDictionarySize = inputsOrErr->errorDictionarySize,
     };
@@ -404,13 +404,91 @@ TEST(BejDecoderSecurityTest, InvalidErrorDictionarySize)
         .schemaDictionarySize = inputsOrErr->schemaDictionarySize,
         .annotationDictionary = inputsOrErr->annotationDictionary,
         .annotationDictionarySize = inputsOrErr->annotationDictionarySize,
-        .errorDictionary = inputsOrErr->errorDictionary,
-        .errorDictionarySize = 10,
+        .errorDictionary = inputsOrErr->schemaDictionary,
+        .errorDictionarySize = inputsOrErr->schemaDictionarySize - 1,
     };
 
     BejDecoderJson decoder;
     EXPECT_THAT(decoder.decode(dictionaries, inputsOrErr->encodedStream),
                 bejErrorInvalidSize);
+}
+
+TEST(BejDecoderSecurityTest, SchemaDictionarySmallerThanHeader)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+
+    for (uint32_t size :
+         {0U, 1U, 4U,
+          static_cast<uint32_t>(sizeof(struct BejDictionaryHeader) - 1)})
+    {
+        std::vector<uint8_t> smallDict(size > 0 ? size : 1, 0);
+        BejDictionaries dictionaries = {
+            .schemaDictionary = smallDict.data(),
+            .schemaDictionarySize = size,
+            .annotationDictionary = inputsOrErr->annotationDictionary,
+            .annotationDictionarySize = inputsOrErr->annotationDictionarySize,
+            .errorDictionary = inputsOrErr->errorDictionary,
+            .errorDictionarySize = inputsOrErr->errorDictionarySize,
+        };
+
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, inputsOrErr->encodedStream),
+                  bejErrorInvalidSize)
+            << "size=" << size;
+    }
+}
+
+TEST(BejDecoderSecurityTest, AnnotationDictionarySmallerThanHeader)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+
+    for (uint32_t size :
+         {0U, 1U, 4U,
+          static_cast<uint32_t>(sizeof(struct BejDictionaryHeader) - 1)})
+    {
+        std::vector<uint8_t> smallDict(size > 0 ? size : 1, 0);
+        BejDictionaries dictionaries = {
+            .schemaDictionary = inputsOrErr->schemaDictionary,
+            .schemaDictionarySize = inputsOrErr->schemaDictionarySize,
+            .annotationDictionary = smallDict.data(),
+            .annotationDictionarySize = size,
+            .errorDictionary = inputsOrErr->errorDictionary,
+            .errorDictionarySize = inputsOrErr->errorDictionarySize,
+        };
+
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, inputsOrErr->encodedStream),
+                  bejErrorInvalidSize)
+            << "size=" << size;
+    }
+}
+
+TEST(BejDecoderSecurityTest, ErrorDictionarySmallerThanHeader)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+
+    for (uint32_t size :
+         {0U, 1U, 4U,
+          static_cast<uint32_t>(sizeof(struct BejDictionaryHeader) - 1)})
+    {
+        std::vector<uint8_t> smallDict(size > 0 ? size : 1, 0);
+        BejDictionaries dictionaries = {
+            .schemaDictionary = inputsOrErr->schemaDictionary,
+            .schemaDictionarySize = inputsOrErr->schemaDictionarySize,
+            .annotationDictionary = inputsOrErr->annotationDictionary,
+            .annotationDictionarySize = inputsOrErr->annotationDictionarySize,
+            .errorDictionary = smallDict.data(),
+            .errorDictionarySize = size,
+        };
+
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, inputsOrErr->encodedStream),
+                  bejErrorInvalidSize)
+            << "size=" << size;
+    }
 }
 
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
