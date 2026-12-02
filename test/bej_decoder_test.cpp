@@ -673,6 +673,152 @@ TEST(BejDecoderSecurityTest, MalformedBejArrayCountRejected)
     }
 }
 
+TEST(BejDecoderSecurityTest, MalformedBejEnumRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // LinkStatus is an enum (seq=1, F=bejEnum=0x40) inside an element Set
+    // (seq=0, F=bejSet=0x00) of ChildArrayProperty (seq=0, F=bejArray=0x10).
+    const std::vector<std::vector<uint8_t>> malformedEnumValues = {
+        // Truncated nnint
+        {0x01},
+        {0x04, 0x00},
+        // Length byte 0xFF wraparound
+        {0xFF},
+        // Oversized nnint (> 8 bytes)
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        // Enum sequence number > UINT16_MAX
+        {0x03, 0x00, 0x00, 0x01},
+    };
+
+    for (size_t i = 0; i < malformedEnumValues.size(); ++i)
+    {
+        const auto& val = malformedEnumValues[i];
+        std::vector<uint8_t> enumChild = {
+            0x01, 0x02, // S: seq=1 (LinkStatus)
+            0x40,       // F: bejEnum
+            0x01, static_cast<uint8_t>(val.size()),
+        };
+        enumChild.insert(enumChild.end(), val.begin(), val.end());
+
+        std::vector<uint8_t> elemSet = {
+            0x01, 0x00, // S: seq=0 (element 0)
+            0x00,       // F: bejSet
+            0x01, static_cast<uint8_t>(2 + enumChild.size()),
+            0x01, 0x01, // count = 1
+        };
+        elemSet.insert(elemSet.end(), enumChild.begin(), enumChild.end());
+
+        std::vector<uint8_t> arrayVal = {0x01, 0x01}; // count = 1
+        arrayVal.insert(arrayVal.end(), elemSet.begin(), elemSet.end());
+
+        auto stream =
+            wrapDummySimpleChild(/*seqNum=*/0, /*formatByte=*/0x10, arrayVal);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejResourceLinkRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // Id has seq=1 in DummySimple; bejResourceLink format = 14 << 4 = 0xE0.
+    constexpr uint8_t idSeq = 1;
+    constexpr uint8_t resourceLinkFmt = 0xE0;
+
+    const std::vector<std::vector<uint8_t>> malformedLinks = {
+        {0x01},
+        {0x04, 0x01},
+        // Length byte 0xFF wraps uint8_t bejGetNnintSize() to 0.
+        {0xFF},
+        // Oversized nnint (> 8 bytes)
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
+    for (size_t i = 0; i < malformedLinks.size(); ++i)
+    {
+        auto stream =
+            wrapDummySimpleChild(idSeq, resourceLinkFmt, malformedLinks[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejIntegerTooLargeRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SampleIntegerProperty has seq=3 in DummySimple; bejInteger = 3 << 4.
+    std::vector<uint8_t> oversizedInt(9, 0x01);
+    auto stream =
+        wrapDummySimpleChild(/*seqNum=*/3, /*formatByte=*/0x30, oversizedInt);
+
+    BejDecoderJson decoder;
+    EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+              bejErrorInvalidSize);
+}
+
+TEST(BejDecoderSecurityTest, MalformedSflvNnintWidthRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SFLV sequence-number nnint declaring 9 bytes (fits in buffer, but > 8).
+    std::vector<uint8_t> oversizedSeq = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00,          // PLDM header
+        0x09, 0,    0,    0,    0,    0,    0,    0, 0, 0, // S: 9-byte nnint
+        0x00,                                              // F: bejSet
+        0x01, 0x02,                                        // L: 2 bytes
+        0x01, 0x00,                                        // V: empty set
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(oversizedSeq)),
+                  bejErrorInvalidSize);
+    }
+
+    // SFLV value-length nnint declaring 9 bytes (fits in buffer, but > 8).
+    std::vector<uint8_t> oversizedLen = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00,          // PLDM header
+        0x01, 0x00,                                        // S: seq=0
+        0x00,                                              // F: bejSet
+        0x09, 0x02, 0,    0,    0,    0,    0,    0, 0, 0, // L: 9-byte nnint
+        0x01, 0x00,                                        // V: empty set
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(oversizedLen)),
+                  bejErrorInvalidSize);
+    }
+
+    // SFLV value-length nnint value > UINT32_MAX (0x100000002 would truncate
+    // to 2 without an upper-bound check).
+    std::vector<uint8_t> truncatingLen = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00, // PLDM header
+        0x01, 0x00,                               // S: seq=0
+        0x00,                                     // F: bejSet
+        0x05, 0x02, 0x00, 0x00, 0x00, 0x01,       // L: 0x100000002
+        0x01, 0x00,                               // V
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(truncatingLen)),
+                  bejErrorInvalidSize);
+    }
+}
+
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
 {
     // Test that ResourceLink is decoded as "%L<ID>" format.

@@ -120,6 +120,10 @@ static bool bejGetLocalBejSFLVOffsets(
     }
     // Number of bytes need to represent the sequence number.
     const uint8_t seqSize = *enSegment;
+    if (seqSize > sizeof(uint64_t))
+    {
+        return false;
+    }
     // Start of format.
     const uint32_t formatOffset = sizeof(uint8_t) + seqSize;
     // Start of length of the value-length bytes.
@@ -133,6 +137,10 @@ static bool bejGetLocalBejSFLVOffsets(
     }
     // Number of bytes need to represent the value length.
     const uint8_t valueLengthSize = *(enSegment + valueLenNnintOffset);
+    if (valueLengthSize > sizeof(uint64_t))
+    {
+        return false;
+    }
     // Start of the Value.
     const uint32_t valueOffset =
         valueLenNnintOffset + sizeof(uint8_t) + valueLengthSize;
@@ -173,11 +181,21 @@ static bool bejInitSFLVStruct(struct BejHandleTypeFuncParam* params)
         return false;
     }
     struct BejSFLV* sflv = &params->sflv;
-    const uint32_t valueLength = (uint32_t)(bejGetNnint(
-        params->state.encodedSubStream + localOffset.valueLenNnintOffset));
+    const uint64_t rawValueLength = bejGetNnint(
+        params->state.encodedSubStream + localOffset.valueLenNnintOffset);
+    if (rawValueLength > UINT32_MAX)
+    {
+        return false;
+    }
+    const uint32_t valueLength = (uint32_t)rawValueLength;
     // Sequence number itself should be 16bits. Using 32bits for
     // [sequence_number + schema_type].
-    uint32_t tupleS = (uint32_t)(bejGetNnint(params->state.encodedSubStream));
+    const uint64_t rawTupleS = bejGetNnint(params->state.encodedSubStream);
+    if ((rawTupleS >> DICTIONARY_SEQ_NUM_SHIFT) > UINT16_MAX)
+    {
+        return false;
+    }
+    uint32_t tupleS = (uint32_t)rawTupleS;
     sflv->tupleS.schema = (uint8_t)(tupleS & DICTIONARY_TYPE_MASK);
     sflv->tupleS.sequenceNumber =
         (uint16_t)((tupleS & (~DICTIONARY_TYPE_MASK)) >>
@@ -566,9 +584,14 @@ static int bejHandleBejInteger(struct BejHandleTypeFuncParam* params)
     }
     else
     {
+        if (params->sflv.valueLength > sizeof(int64_t))
+        {
+            return bejErrorInvalidSize;
+        }
         RETURN_IF_CALLBACK_IERROR(
             params->decodedCallback->callbackInteger, propName,
-            bejGetIntegerValue(params->sflv.value, params->sflv.valueLength),
+            bejGetIntegerValue(params->sflv.value,
+                               (uint8_t)params->sflv.valueLength),
             params->callbacksDataPtr);
     }
     params->state.encodedStreamOffset = params->sflv.valueEndOffset;
@@ -609,8 +632,14 @@ static int bejHandleBejEnum(struct BejHandleTypeFuncParam* params)
     else
     {
         // Get the string for enum value.
-        uint16_t enumValueSequenceN =
-            (uint16_t)(bejGetNnint(params->sflv.value));
+        uint64_t enumValue = 0;
+        if (!bejReadNnintChecked(params->sflv.value, params->sflv.valueLength,
+                                 &enumValue, NULL) ||
+            enumValue > UINT16_MAX)
+        {
+            return bejErrorInvalidSize;
+        }
+        uint16_t enumValueSequenceN = (uint16_t)enumValue;
         const struct BejDictionaryProperty* enumValueProp;
         RETURN_IF_IERROR(
             bejDictGetProperty(dictionary, prop->childPointerOffset,
@@ -828,12 +857,13 @@ static int bejHandleBejResourceLink(struct BejHandleTypeFuncParam* params)
     }
     else
     {
-        if (params->sflv.valueLength < bejGetNnintSize(params->sflv.value))
+        // ResourceLink value is a PDR ID (NNINT).
+        uint64_t pdrId = 0;
+        if (!bejReadNnintChecked(params->sflv.value, params->sflv.valueLength,
+                                 &pdrId, NULL))
         {
             return bejErrorInvalidSize;
         }
-        // ResourceLink value is a PDR ID (NNINT).
-        uint64_t pdrId = bejGetNnint(params->sflv.value);
         RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackResourceLink,
                                   propName, pdrId, params->callbacksDataPtr);
     }
