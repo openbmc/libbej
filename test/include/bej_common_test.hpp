@@ -111,7 +111,7 @@ std::optional<BejTestInputs> loadInputs(const BejTestInputFiles& files,
         .schemaDictionarySize = schemaDictSize,
         .annotationDictionary = annoDictBuffer,
         .annotationDictionarySize = annoDictSize,
-        .errorDictionary = errorDict,
+        .errorDictionary = readErrorDictionary ? errorDict : nullptr,
         .errorDictionarySize = errorDictSize,
         .encodedStream = std::span(encBuffer, encLen),
     };

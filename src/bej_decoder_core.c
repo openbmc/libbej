@@ -995,6 +995,42 @@ static bool bejIsSupported(uint32_t bejVersion)
     return false;
 }
 
+/**
+ * @brief Validate that a dictionary buffer is large enough to hold its header
+ * and that its declared size matches the buffer size.
+ *
+ * @param[in] dictionary - pointer to the dictionary buffer.
+ * @param[in] dictionarySize - size of the dictionary buffer in bytes.
+ * @param[in] dictionaryName - name of the dictionary for error logging.
+ * @return 0 if valid, or bejErrorInvalidSize otherwise.
+ */
+static int bejValidateDictionarySize(const uint8_t* dictionary,
+                                     uint32_t dictionarySize,
+                                     const char* dictionaryName)
+{
+    if (dictionarySize < sizeof(struct BejDictionaryHeader))
+    {
+        fprintf(stderr,
+                "Invalid %s dictionary size: %u. Smaller than header size: "
+                "%zu.\n",
+                dictionaryName, dictionarySize,
+                sizeof(struct BejDictionaryHeader));
+        return bejErrorInvalidSize;
+    }
+
+    const struct BejDictionaryHeader* dictionaryHeader =
+        (const struct BejDictionaryHeader*)dictionary;
+    if (dictionaryHeader->dictionarySize != dictionarySize)
+    {
+        fprintf(stderr, "Invalid %s dictionary size: %u. Expected: %u.\n",
+                dictionaryName, dictionaryHeader->dictionarySize,
+                dictionarySize);
+        return bejErrorInvalidSize;
+    }
+
+    return 0;
+}
+
 int bejDecodePldmBlock(const struct BejDictionaries* dictionaries,
                        const uint8_t* encodedPldmBlock, uint32_t blockLength,
                        const struct BejStackCallback* stackCallback,
@@ -1063,42 +1099,17 @@ int bejDecodePldmBlockWithPolicy(
         return bejErrorNotSupported;
     }
 
-    const struct BejDictionaryHeader* schemaDictionaryHeader =
-        ((const struct BejDictionaryHeader*)dictionaries->schemaDictionary);
-    if (schemaDictionaryHeader->dictionarySize !=
-        dictionaries->schemaDictionarySize)
-    {
-        fprintf(stderr, "Invalid schema dictionary size: %u. Expected: %u.\n",
-                schemaDictionaryHeader->dictionarySize,
-                dictionaries->schemaDictionarySize);
-        return bejErrorInvalidSize;
-    }
-
-    const struct BejDictionaryHeader* annotationDictionaryHeader =
-        ((const struct BejDictionaryHeader*)dictionaries->annotationDictionary);
-    if (annotationDictionaryHeader->dictionarySize !=
-        dictionaries->annotationDictionarySize)
-    {
-        fprintf(stderr,
-                "Invalid annotation dictionary size: %u. Expected: %u.\n",
-                annotationDictionaryHeader->dictionarySize,
-                dictionaries->annotationDictionarySize);
-        return bejErrorInvalidSize;
-    }
-
+    RETURN_IF_IERROR(bejValidateDictionarySize(
+        dictionaries->schemaDictionary, dictionaries->schemaDictionarySize,
+        "schema"));
+    RETURN_IF_IERROR(bejValidateDictionarySize(
+        dictionaries->annotationDictionary,
+        dictionaries->annotationDictionarySize, "annotation"));
     if (dictionaries->errorDictionary != NULL)
     {
-        const struct BejDictionaryHeader* errorDictionaryHeader =
-            ((const struct BejDictionaryHeader*)dictionaries->errorDictionary);
-        if (errorDictionaryHeader->dictionarySize !=
-            dictionaries->errorDictionarySize)
-        {
-            fprintf(stderr,
-                    "Invalid error dictionary size: %u. Expected: %u.\n",
-                    errorDictionaryHeader->dictionarySize,
-                    dictionaries->errorDictionarySize);
-            return bejErrorInvalidSize;
-        }
+        RETURN_IF_IERROR(bejValidateDictionarySize(
+            dictionaries->errorDictionary, dictionaries->errorDictionarySize,
+            "error"));
     }
 
     // Skip the PLDM header.
