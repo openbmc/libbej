@@ -212,27 +212,6 @@ static bool bejInitSFLVStruct(struct BejHandleTypeFuncParam* params)
 }
 
 /**
- * @brief Get the offset to the first tuple of a bejArray or bejSet.
- *
- * The first part of the value of a bejArray or a bejSet contains an nnint
- * providing the number of elements/tuples. Offset is with respect to the start
- * of the encoded stream.
- *
- * @param[in] params - a valid BejHandleTypeFuncParam struct.
- * @return offset with respect to the start of the encoded stream.
- */
-static uint32_t bejGetFirstTupleOffset(
-    const struct BejHandleTypeFuncParam* params)
-{
-    // bejInitSFLVStruct already validated and recorded the value bounds; the
-    // value starts at valueEndOffset - valueLength. Skip the leading count
-    // nnint to reach the first tuple.
-    const uint32_t valueStartOffset =
-        params->sflv.valueEndOffset - params->sflv.valueLength;
-    return valueStartOffset + bejGetNnintSize(params->sflv.value);
-}
-
-/**
  * @brief Get the correct property and the dictionary it belongs to.
  *
  * @param[in] params - a BejHandleTypeFuncParam struct pointing to valid
@@ -429,14 +408,22 @@ static int bejHandleBejSet(struct BejHandleTypeFuncParam* params)
                                           prop->nameLength);
     }
 
+    uint64_t elements = 0;
+    uint32_t countSize = 0;
+    if (!bejReadNnintChecked(params->sflv.value, params->sflv.valueLength,
+                             &elements, &countSize))
+    {
+        return bejErrorInvalidSize;
+    }
+
     RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackSetStart,
                               propName, params->callbacksDataPtr);
 
     // Move the offset to the next SFLV tuple (or end). Make sure that this is
     // called before calling bejProcessEnding.
-    params->state.encodedStreamOffset = bejGetFirstTupleOffset(params);
+    params->state.encodedStreamOffset =
+        params->sflv.valueEndOffset - params->sflv.valueLength + countSize;
 
-    uint64_t elements = bejGetNnint(params->sflv.value);
     // If its an empty set, we are done here.
     if (elements == 0)
     {
@@ -494,14 +481,22 @@ static int bejHandleBejArray(struct BejHandleTypeFuncParam* params)
                                           prop->nameLength);
     }
 
+    uint64_t elements = 0;
+    uint32_t countSize = 0;
+    if (!bejReadNnintChecked(params->sflv.value, params->sflv.valueLength,
+                             &elements, &countSize))
+    {
+        return bejErrorInvalidSize;
+    }
+
     RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackArrayStart,
                               propName, params->callbacksDataPtr);
 
     // Move the offset to the next SFLV tuple (or end). Make sure that this is
     // called before calling bejProcessEnding.
-    params->state.encodedStreamOffset = bejGetFirstTupleOffset(params);
+    params->state.encodedStreamOffset =
+        params->sflv.valueEndOffset - params->sflv.valueLength + countSize;
 
-    uint64_t elements = bejGetNnint(params->sflv.value);
     // If its an empty array, we are done here.
     if (elements == 0)
     {
