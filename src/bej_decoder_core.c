@@ -58,6 +58,44 @@ static int64_t bejGetIntegerValue(const uint8_t* bytes, uint8_t numOfBytes)
 }
 
 /**
+ * @brief Parse an nnint value from a bounded byte slice.
+ *
+ * Validates that the 1-byte length prefix fits in remaining bytes, that the
+ * encoded byte count does not exceed sizeof(uint64_t), and that all value
+ * bytes fit within remaining (avoiding uint8_t wraparound when length is 255).
+ *
+ * @param[in] buf - pointer to the start of the nnint.
+ * @param[in] remaining - number of valid bytes available starting at buf.
+ * @param[out] value - decoded unsigned integer value.
+ * @param[out] consumed - total bytes consumed (1 + length byte); may be NULL.
+ * @return true if valid, false otherwise.
+ */
+static bool bejReadNnintChecked(const uint8_t* buf, uint32_t remaining,
+                                uint64_t* value, uint32_t* consumed)
+{
+    if (remaining < sizeof(uint8_t))
+    {
+        return false;
+    }
+    const uint8_t numBytes = buf[0];
+    if (numBytes > sizeof(uint64_t))
+    {
+        return false;
+    }
+    const uint32_t totalSize = (uint32_t)sizeof(uint8_t) + numBytes;
+    if (totalSize > remaining)
+    {
+        return false;
+    }
+    *value = bejGetUnsignedInteger(buf + sizeof(uint8_t), numBytes);
+    if (consumed != NULL)
+    {
+        *consumed = totalSize;
+    }
+    return true;
+}
+
+/**
  * @brief Get offsets of SFLV fields with respect to the enSegment start.
  *
  * @param[in] enSegment - a valid pointer to a start of a SFLV bejTuple.
@@ -644,24 +682,63 @@ static int bejHandleBejReal(struct BejHandleTypeFuncParam* params)
         // nnint      - fract
         // nnint      - Length of exp
         // bejInteger - exp (includes sign for the exponent)
-        uint8_t wholeByteLen = (uint8_t)bejGetNnint(params->sflv.value);
-        const uint8_t* wholeBejInt =
-            params->sflv.value + bejGetNnintSize(params->sflv.value);
-        const uint8_t* fractZeroCountNnint = wholeBejInt + wholeByteLen;
-        const uint8_t* fractNnint =
-            fractZeroCountNnint + bejGetNnintSize(fractZeroCountNnint);
-        const uint8_t* lenExpNnint = fractNnint + bejGetNnintSize(fractNnint);
-        const uint8_t* expBejInt = lenExpNnint + bejGetNnintSize(lenExpNnint);
+        const uint8_t* pos = params->sflv.value;
+        uint32_t remaining = params->sflv.valueLength;
+        uint32_t consumed = 0;
 
-        struct BejReal realValue;
-        realValue.whole = bejGetIntegerValue(wholeBejInt, wholeByteLen);
-        realValue.zeroCount = bejGetNnint(fractZeroCountNnint);
-        realValue.fract = bejGetNnint(fractNnint);
-        realValue.expLen = (uint8_t)bejGetNnint(lenExpNnint);
+        uint64_t wholeByteLen = 0;
+        if (!bejReadNnintChecked(pos, remaining, &wholeByteLen, &consumed) ||
+            wholeByteLen > sizeof(int64_t))
+        {
+            return bejErrorInvalidSize;
+        }
+        pos += consumed;
+        remaining -= consumed;
+
+        if (wholeByteLen > remaining)
+        {
+            return bejErrorInvalidSize;
+        }
+        const uint8_t* wholeBejInt = pos;
+        pos += wholeByteLen;
+        remaining -= (uint32_t)wholeByteLen;
+
+        struct BejReal realValue = {0};
+        if (!bejReadNnintChecked(pos, remaining, &realValue.zeroCount,
+                                 &consumed))
+        {
+            return bejErrorInvalidSize;
+        }
+        pos += consumed;
+        remaining -= consumed;
+
+        if (!bejReadNnintChecked(pos, remaining, &realValue.fract, &consumed))
+        {
+            return bejErrorInvalidSize;
+        }
+        pos += consumed;
+        remaining -= consumed;
+
+        uint64_t expLen = 0;
+        if (!bejReadNnintChecked(pos, remaining, &expLen, &consumed) ||
+            expLen > sizeof(int64_t))
+        {
+            return bejErrorInvalidSize;
+        }
+        pos += consumed;
+        remaining -= consumed;
+
+        if (expLen > remaining)
+        {
+            return bejErrorInvalidSize;
+        }
+
+        realValue.whole =
+            bejGetIntegerValue(wholeBejInt, (uint8_t)wholeByteLen);
+        realValue.expLen = (uint8_t)expLen;
         if (realValue.expLen != 0)
         {
-            realValue.exp = bejGetIntegerValue(
-                expBejInt, (uint8_t)bejGetNnint(lenExpNnint));
+            realValue.exp = bejGetIntegerValue(pos, realValue.expLen);
         }
         RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackReal,
                                   propName, &realValue,
