@@ -594,6 +594,85 @@ TEST(BejDecoderSecurityTest, MalformedBejRealRejected)
     }
 }
 
+TEST(BejDecoderSecurityTest, MalformedBejSetCountRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    const std::vector<std::vector<uint8_t>> malformedSetValues = {
+        // Empty set value (no element count nnint)
+        {},
+        // Count nnint extends beyond valueLength
+        {0x01},
+        {0x04, 0x01},
+        // Length byte 0xFF wraparound
+        {0xFF},
+        // Count nnint > 8 bytes
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
+    for (size_t i = 0; i < malformedSetValues.size(); ++i)
+    {
+        const auto& val = malformedSetValues[i];
+        std::vector<uint8_t> stream = {
+            // PLDM header (7 bytes)
+            0x00,
+            0xF0,
+            0xF0,
+            0xF1,
+            0x00,
+            0x00,
+            0x00,
+            // Root Set (DummySimple, seq=0, F=bejSet)
+            0x01,
+            0x00,
+            0x00,
+            0x01,
+            static_cast<uint8_t>(val.size()),
+        };
+        stream.insert(stream.end(), val.begin(), val.end());
+
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejArrayCountRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // ChildArrayProperty has seq=0 in DummySimple; bejArray format = 1 << 4.
+    constexpr uint8_t arraySeq = 0;
+    constexpr uint8_t arrayFmt = 0x10;
+
+    const std::vector<std::vector<uint8_t>> malformedArrayValues = {
+        // Empty array value (no element count nnint)
+        {},
+        // Count nnint extends beyond valueLength
+        {0x01},
+        {0x04, 0x01},
+        // Length byte 0xFF wraparound
+        {0xFF},
+        // Count nnint > 8 bytes
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
+    for (size_t i = 0; i < malformedArrayValues.size(); ++i)
+    {
+        auto stream =
+            wrapDummySimpleChild(arraySeq, arrayFmt, malformedArrayValues[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
 {
     // Test that ResourceLink is decoded as "%L<ID>" format.
