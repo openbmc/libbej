@@ -1,0 +1,27 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "95e3d147_e6aadcdb",
+        "filename": "src/bej_common.c",
+        "patchSetId": 4
+      },
+      "lineNbr": 36,
+      "author": {
+        "id": 1000388
+      },
+      "writtenOn": "2026-12-03T23:38:12Z",
+      "side": 1,
+      "message": "nit AI review: Since this is a public API in bej_common.h returning a BejError status, should we guard nnint \u003d\u003d NULL || value \u003d\u003d NULL and return bejErrorNullParameter (similar to bejDictGetPropertyByName / bejDecodePldmBlockWithPolicy)? Alternatively, if callers are expected to guarantee non-NULL pointers, it\u0027d be good to note that explicitly in the header docstring.",
+      "range": {
+        "startLine": 36,
+        "startChar": 0,
+        "endLine": 36,
+        "endChar": 32
+      },
+      "revId": "6af081ef9b135655c2c55836389ef56e3c0f82eb",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    }
+  ]
+}
