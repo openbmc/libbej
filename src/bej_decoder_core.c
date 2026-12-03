@@ -609,8 +609,10 @@ static int bejHandleBejEnum(struct BejHandleTypeFuncParam* params)
     else
     {
         // Get the string for enum value.
-        uint16_t enumValueSequenceN =
-            (uint16_t)(bejGetNnint(params->sflv.value));
+        uint64_t enumValue;
+        RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(
+            params->sflv.value, params->sflv.valueLength, &enumValue));
+        uint16_t enumValueSequenceN = (uint16_t)enumValue;
         const struct BejDictionaryProperty* enumValueProp;
         RETURN_IF_IERROR(
             bejDictGetProperty(dictionary, prop->childPointerOffset,
@@ -816,12 +818,10 @@ static int bejHandleBejResourceLink(struct BejHandleTypeFuncParam* params)
     }
     else
     {
-        if (params->sflv.valueLength < bejGetNnintSize(params->sflv.value))
-        {
-            return bejErrorInvalidSize;
-        }
         // ResourceLink value is a PDR ID (NNINT).
-        uint64_t pdrId = bejGetNnint(params->sflv.value);
+        uint64_t pdrId;
+        RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(
+            params->sflv.value, params->sflv.valueLength, &pdrId));
         RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackResourceLink,
                                   propName, pdrId, params->callbacksDataPtr);
     }
