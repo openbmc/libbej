@@ -22,6 +22,29 @@
       },
       "revId": "6af081ef9b135655c2c55836389ef56e3c0f82eb",
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "635d92a0_cf65203a",
+        "filename": "src/bej_decoder_core.c",
+        "patchSetId": 4
+      },
+      "lineNbr": 718,
+      "author": {
+        "id": 1000388
+      },
+      "writtenOn": "2026-12-03T23:41:05Z",
+      "side": 1,
+      "message": "nit AI review: bejGetIntegerValueWithBoundsCheck() already sets exponent \u003d 0 when expLen \u003d\u003d 0, so we can drop the if (realValue.expLen !\u003d 0) guard and assign realValue.exp \u003d exponent; unconditionally (or zero-initialize realValue) to avoid passing an uninitialized struct field to custom callbackReal implementations.",
+      "range": {
+        "startLine": 715,
+        "startChar": 2,
+        "endLine": 718,
+        "endChar": 9
+      },
+      "revId": "6af081ef9b135655c2c55836389ef56e3c0f82eb",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     }
   ]
 }
