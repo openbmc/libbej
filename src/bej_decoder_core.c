@@ -202,7 +202,8 @@ static bool bejInitSFLVStruct(struct BejHandleTypeFuncParam* params)
  *
  * The first part of the value of a bejArray or a bejSet contains an nnint
  * providing the number of elements/tuples. Offset is with respect to the start
- * of the encoded stream.
+ * of the encoded stream. The caller must check that this nnint is within the
+ * value (e.g. using bejGetNnintWithBoundsCheck()) before calling this.
  *
  * @param[in] params - a valid BejHandleTypeFuncParam struct.
  * @return offset with respect to the start of the encoded stream.
@@ -415,6 +416,11 @@ static int bejHandleBejSet(struct BejHandleTypeFuncParam* params)
                                           prop->nameLength);
     }
 
+    // Validate the element count before bejGetFirstTupleOffset() uses it.
+    uint64_t elements;
+    RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(
+        params->sflv.value, params->sflv.valueLength, &elements));
+
     RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackSetStart,
                               propName, params->callbacksDataPtr);
 
@@ -422,7 +428,6 @@ static int bejHandleBejSet(struct BejHandleTypeFuncParam* params)
     // called before calling bejProcessEnding.
     params->state.encodedStreamOffset = bejGetFirstTupleOffset(params);
 
-    uint64_t elements = bejGetNnint(params->sflv.value);
     // If its an empty set, we are done here.
     if (elements == 0)
     {
@@ -480,6 +485,11 @@ static int bejHandleBejArray(struct BejHandleTypeFuncParam* params)
                                           prop->nameLength);
     }
 
+    // Validate the element count before bejGetFirstTupleOffset() uses it.
+    uint64_t elements;
+    RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(
+        params->sflv.value, params->sflv.valueLength, &elements));
+
     RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackArrayStart,
                               propName, params->callbacksDataPtr);
 
@@ -487,7 +497,6 @@ static int bejHandleBejArray(struct BejHandleTypeFuncParam* params)
     // called before calling bejProcessEnding.
     params->state.encodedStreamOffset = bejGetFirstTupleOffset(params);
 
-    uint64_t elements = bejGetNnint(params->sflv.value);
     // If its an empty array, we are done here.
     if (elements == 0)
     {
