@@ -838,6 +838,101 @@ TEST(BejDecoderSecurityTest, MalformedBejResourceLinkRejected)
     }
 }
 
+TEST(BejDecoderSecurityTest, MalformedBejEnumValueTooLargeRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // Enum value 0x10000 does not fit in a uint16_t sequence number. Without
+    // a range check it is truncated to 0 (LinkDown).
+    auto stream = wrapLinkStatusEnum({0x03, 0x00, 0x00, 0x01});
+    BejDecoderJson decoder;
+    EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+              bejErrorInvalidSize);
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejIntegerTooLargeRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SampleIntegerProperty has seq=3 in DummySimple; bejInteger = 3 << 4.
+    std::vector<uint8_t> oversizedInt(9, 0x01);
+    auto stream =
+        wrapDummySimpleChild(/*seqNum=*/3, /*formatByte=*/0x30, oversizedInt);
+
+    BejDecoderJson decoder;
+    EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+              bejErrorInvalidSize);
+}
+
+TEST(BejDecoderSecurityTest, MalformedSflvNnintTooLargeRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SFLV sequence-number nnint declaring 9 bytes (fits in buffer, but > 8).
+    std::vector<uint8_t> oversizedSeq = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00,          // PLDM header
+        0x09, 0,    0,    0,    0,    0,    0,    0, 0, 0, // S: 9-byte nnint
+        0x00,                                              // F: bejSet
+        0x01, 0x02,                                        // L: 2 bytes
+        0x01, 0x00,                                        // V: empty set
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(oversizedSeq)),
+                  bejErrorInvalidSize);
+    }
+
+    // SFLV value-length nnint declaring 9 bytes (fits in buffer, but > 8).
+    std::vector<uint8_t> oversizedLen = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00,          // PLDM header
+        0x01, 0x00,                                        // S: seq=0
+        0x00,                                              // F: bejSet
+        0x09, 0x02, 0,    0,    0,    0,    0,    0, 0, 0, // L: 9-byte nnint
+        0x01, 0x00,                                        // V: empty set
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(oversizedLen)),
+                  bejErrorInvalidSize);
+    }
+
+    // SFLV value-length nnint value > UINT32_MAX (0x100000002 would truncate
+    // to 2 without an upper-bound check).
+    std::vector<uint8_t> truncatingLen = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00, // PLDM header
+        0x01, 0x00,                               // S: seq=0
+        0x00,                                     // F: bejSet
+        0x05, 0x02, 0x00, 0x00, 0x00, 0x01,       // L: 0x100000002
+        0x01, 0x00,                               // V
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(truncatingLen)),
+                  bejErrorInvalidSize);
+    }
+
+    // SFLV sequence number > UINT16_MAX (0x20000 >> 1 = 0x10000 would
+    // truncate to sequence number 0 without an upper-bound check).
+    std::vector<uint8_t> truncatingSeq = {
+        0x00, 0xF0, 0xF0, 0xF1, 0x00, 0x00, 0x00, // PLDM header
+        0x03, 0x00, 0x00, 0x02,                   // S: 0x20000
+        0x00,                                     // F: bejSet
+        0x01, 0x02,                               // L: 2 bytes
+        0x01, 0x00,                               // V: empty set
+    };
+    {
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(truncatingSeq)),
+                  bejErrorInvalidSize);
+    }
+}
+
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
 {
     // Test that ResourceLink is decoded as "%L<ID>" format.
