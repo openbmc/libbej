@@ -746,6 +746,98 @@ TEST(BejDecoderSecurityTest, MalformedBejArrayCountRejected)
     }
 }
 
+// Wrap a bejEnum value as LinkStatus (seq=1) inside the first element Set
+// (seq=0) of ChildArrayProperty (seq=0, bejArray) in DummySimple.
+static std::vector<uint8_t> wrapLinkStatusEnum(
+    const std::vector<uint8_t>& value)
+{
+    std::vector<uint8_t> enumChild = {
+        0x01, 0x02, // S: seq=1 (LinkStatus)
+        0x40,       // F: bejEnum
+        0x01, static_cast<uint8_t>(value.size()),
+    };
+    enumChild.insert(enumChild.end(), value.begin(), value.end());
+
+    std::vector<uint8_t> elemSet = {
+        0x01, 0x00, // S: seq=0 (element 0)
+        0x00,       // F: bejSet
+        0x01, static_cast<uint8_t>(2 + enumChild.size()),
+        0x01, 0x01, // count = 1
+    };
+    elemSet.insert(elemSet.end(), enumChild.begin(), enumChild.end());
+
+    std::vector<uint8_t> arrayVal = {0x01, 0x01}; // count = 1
+    arrayVal.insert(arrayVal.end(), elemSet.begin(), elemSet.end());
+
+    return wrapDummySimpleChild(/*seqNum=*/0, /*formatByte=*/0x10, arrayVal);
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejEnumRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // Sanity check: a valid enum value (NoLink = 2) still decodes.
+    {
+        auto stream = wrapLinkStatusEnum({0x01, 0x02});
+        BejDecoderJson decoder;
+        ASSERT_EQ(decoder.decode(dictionaries, std::span(stream)), 0);
+        EXPECT_EQ(decoder.getOutput(),
+                  R"({"ChildArrayProperty":[{"LinkStatus":"NoLink"}]})");
+    }
+
+    const std::vector<std::vector<uint8_t>> malformedEnumValues = {
+        // Truncated nnint
+        {0x01},
+        {0x04, 0x00},
+        // Length byte 0xFF wraparound
+        {0xFF},
+        // Oversized nnint (> 8 bytes)
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
+    for (size_t i = 0; i < malformedEnumValues.size(); ++i)
+    {
+        auto stream = wrapLinkStatusEnum(malformedEnumValues[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejResourceLinkRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // Id has seq=1 in DummySimple; bejResourceLink format = 14 << 4 = 0xE0.
+    constexpr uint8_t idSeq = 1;
+    constexpr uint8_t resourceLinkFmt = 0xE0;
+
+    const std::vector<std::vector<uint8_t>> malformedLinks = {
+        // Truncated nnint
+        {0x01},
+        {0x04, 0x01},
+        // Length byte 0xFF wraps uint8_t bejGetNnintSize() to 0.
+        {0xFF},
+        // Oversized nnint (> 8 bytes)
+        {0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    };
+
+    for (size_t i = 0; i < malformedLinks.size(); ++i)
+    {
+        auto stream =
+            wrapDummySimpleChild(idSeq, resourceLinkFmt, malformedLinks[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
 {
     // Test that ResourceLink is decoded as "%L<ID>" format.
