@@ -491,6 +491,109 @@ TEST(BejDecoderSecurityTest, ErrorDictionarySmallerThanHeader)
     }
 }
 
+// Wrap a single child SFLV tuple inside a valid PLDM header and DummySimple
+// root Set (element count = 1).
+static std::vector<uint8_t> wrapDummySimpleChild(
+    uint8_t seqNum, uint8_t formatByte, const std::vector<uint8_t>& value)
+{
+    std::vector<uint8_t> child = {
+        0x01,
+        static_cast<uint8_t>(seqNum << 1),  // S: primary schema
+        formatByte,                         // F
+        0x01,
+        static_cast<uint8_t>(value.size()), // L
+    };
+    child.insert(child.end(), value.begin(), value.end());
+
+    // Set value = count(nnint(1) = 2 bytes) + child SFLV
+    uint8_t rootValLen = static_cast<uint8_t>(2 + child.size());
+    std::vector<uint8_t> stream = {
+        // PLDM header (7 bytes)
+        0x00,
+        0xF0,
+        0xF0,
+        0xF1, // bejVersion
+        0x00,
+        0x00, // reserved
+        0x00, // schemaClass (major)
+        // Root Set (DummySimple, seq=0)
+        0x01,
+        0x00,       // S: seq=0
+        0x00,       // F: bejSet
+        0x01,
+        rootValLen, // L
+        0x01,
+        0x01,       // element count: 1
+    };
+    stream.insert(stream.end(), child.begin(), child.end());
+    return stream;
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejRealRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SampleRealProperty has seq=4 in DummySimple; bejReal format = 6 << 4.
+    constexpr uint8_t realSeq = 4;
+    constexpr uint8_t realFmt = 0x60;
+
+    // Sanity check: valid bejReal (1.05e2) still decodes.
+    {
+        std::vector<uint8_t> validReal = {
+            0x01, 0x01, // wholeLen = 1
+            0x01,       // whole = 1
+            0x01, 0x01, // zeroCount = 1
+            0x01, 0x05, // fract = 5
+            0x01, 0x01, // expLen = 1
+            0x02,       // exp = 2
+        };
+        auto stream = wrapDummySimpleChild(realSeq, realFmt, validReal);
+        BejDecoderJson decoder;
+        ASSERT_EQ(decoder.decode(dictionaries, std::span(stream)), 0);
+    }
+
+    const std::vector<std::vector<uint8_t>> malformedReals = {
+        // wholeLen nnint truncated / length byte 0xFF wraparound
+        {0x01},
+        {0x04, 0x01},
+        {0xFF},
+        // wholeLen nnint > 8 bytes
+        {0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        // wholeByteLen > 8 bytes
+        {0x01, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00},
+        // whole bytes truncated
+        {0x01, 0x04, 0x01},
+        // Missing zeroCount
+        {0x01, 0x01, 0x01},
+        // Truncated zeroCount nnint
+        {0x01, 0x01, 0x01, 0x02, 0x00},
+        // Missing fract
+        {0x01, 0x01, 0x01, 0x01, 0x00},
+        // Truncated fract nnint
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x02, 0x01},
+        // Missing expLen
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05},
+        // Truncated expLen nnint
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x02, 0x01},
+        // expLen > 8 bytes
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x09, 0, 0, 0, 0, 0, 0,
+         0, 0, 0},
+        // exp bytes truncated
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x02, 0x01},
+    };
+
+    for (size_t i = 0; i < malformedReals.size(); ++i)
+    {
+        auto stream = wrapDummySimpleChild(realSeq, realFmt, malformedReals[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
+    }
+}
+
 TEST(BejDecoderResourceLinkTest, DecodeResourceLink)
 {
     // Test that ResourceLink is decoded as "%L<ID>" format.
