@@ -1,0 +1,44 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "7966446e_f7adfb7a",
+        "filename": "src/bej_decoder_core.c",
+        "patchSetId": 1
+      },
+      "lineNbr": 113,
+      "author": {
+        "id": 1000388
+      },
+      "writtenOn": "2026-12-03T23:40:54Z",
+      "side": 1,
+      "message": "nit AI review: Quick question across this series: is it intentional to allow extra trailing bytes inside primitive SFLV values (e.g., bejBoolean with valueLength \u003e 1, bejReal with remaining \u003e expLen, or bejEnum/bejResourceLink with valueLength \u003e bejGetNnintSize(...))? They don\u0027t cause OOB reads since we jump to valueEndOffset, so leaving them lenient to avoid breaking non-strict encoders is totally reasonable—just wanted to confirm whether bejBoolean (valueLength \u003e 1) in particular was intentionally left out of this CL.",
+      "revId": "ed1402e8107b49f4dfe46f337def98e4540c0d29",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "a5eef62c_f265560a",
+        "filename": "src/bej_decoder_core.c",
+        "patchSetId": 1
+      },
+      "lineNbr": 591,
+      "author": {
+        "id": 1000388
+      },
+      "writtenOn": "2026-12-03T23:40:54Z",
+      "side": 1,
+      "message": "Nit: could optionally use bejGetIntegerValueWithBoundsCheck(params-\u003esflv.value, params-\u003esflv.valueLength, params-\u003esflv.valueLength, \u0026value) to funnel integer decoding through one helper, though the explicit \u003e sizeof(int64_t) check here is also very readable as-is.",
+      "range": {
+        "startLine": 588,
+        "startChar": 0,
+        "endLine": 591,
+        "endChar": 9
+      },
+      "revId": "ed1402e8107b49f4dfe46f337def98e4540c0d29",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    }
+  ]
+}
