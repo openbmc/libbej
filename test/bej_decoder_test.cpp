@@ -103,7 +103,6 @@ TEST_P(BejDecoderTest, Decode)
  * TODO: Add more test cases.
  * - Test Enums inside array elements
  * - Array inside an array: is this a valid case?
- * - Real numbers with exponent part
  * - Every type inside an array.
  */
 INSTANTIATE_TEST_SUITE_P(
@@ -488,6 +487,183 @@ TEST(BejDecoderSecurityTest, ErrorDictionarySmallerThanHeader)
         EXPECT_EQ(decoder.decode(dictionaries, inputsOrErr->encodedStream),
                   bejErrorInvalidSize)
             << "size=" << size;
+    }
+}
+
+// Wrap a single child SFLV tuple inside a valid PLDM header and DummySimple
+// root Set (element count = 1).
+static std::vector<uint8_t> wrapDummySimpleChild(
+    uint8_t seqNum, uint8_t formatByte, const std::vector<uint8_t>& value)
+{
+    std::vector<uint8_t> child = {
+        0x01,
+        static_cast<uint8_t>(seqNum << 1),  // S: primary schema
+        formatByte,                         // F
+        0x01,
+        static_cast<uint8_t>(value.size()), // L
+    };
+    child.insert(child.end(), value.begin(), value.end());
+
+    // Set value = count(nnint(1) = 2 bytes) + child SFLV
+    uint8_t rootValLen = static_cast<uint8_t>(2 + child.size());
+    std::vector<uint8_t> stream = {
+        // PLDM header (7 bytes)
+        0x00,
+        0xF0,
+        0xF0,
+        0xF1, // bejVersion
+        0x00,
+        0x00, // reserved
+        0x00, // schemaClass (major)
+        // Root Set (DummySimple, seq=0)
+        0x01,
+        0x00,       // S: seq=0
+        0x00,       // F: bejSet
+        0x01,
+        rootValLen, // L
+        0x01,
+        0x01,       // element count: 1
+    };
+    stream.insert(stream.end(), child.begin(), child.end());
+    return stream;
+}
+
+TEST(BejDecoderRealTest, DecodesValidReals)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SampleRealProperty has seq=4 in DummySimple; bejReal format = 6 << 4.
+    constexpr uint8_t realSeq = 4;
+    constexpr uint8_t realFmt = 0x60;
+
+    // Each value is: nnint(wholeLen), whole, nnint(zeroCount), nnint(fract),
+    // nnint(expLen), exp. It is decoded as whole.<zeroCount zeros>fract and
+    // e<exp> is added when expLen is not 0.
+    struct RealTestCase
+    {
+        std::string name;
+        std::vector<uint8_t> value;
+        std::string expected;
+    };
+    const std::vector<RealTestCase> testCases = {
+        {"Simple",
+         {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x00},
+         "1.5"},
+        {"Zero", {0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00}, "0.0"},
+        {"NegativeWhole",
+         {0x01, 0x01, 0xfe, 0x01, 0x00, 0x01, 0x19, 0x01, 0x00},
+         "-2.25"},
+        {"LeadingZerosInFract",
+         {0x01, 0x01, 0x03, 0x01, 0x02, 0x01, 0x07, 0x01, 0x00},
+         "3.007"},
+        {"MultiByteWhole",
+         {0x01, 0x03, 0x2b, 0xf8, 0x04, 0x01, 0x00, 0x01, 0x05, 0x01, 0x00},
+         "325675.5"},
+        {"MaxWholeBytes",
+         {0x01, 0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0x01,
+          0x00, 0x01, 0x00, 0x01, 0x00},
+         "9223372036854775807.0"},
+        {"MinWhole",
+         {0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01,
+          0x00, 0x01, 0x00, 0x01, 0x00},
+         "-9223372036854775808.0"},
+        {"MaxZeroCountBytes",
+         {0x01, 0x01, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+          0x00, 0x01, 0x05, 0x01, 0x00},
+         "1.005"},
+        {"MaxFractBytes",
+         {0x01, 0x01, 0x00, 0x01, 0x00, 0x08, 0xff, 0xff, 0xff, 0xff, 0xff,
+          0xff, 0xff, 0xff, 0x01, 0x00},
+         "0.18446744073709551615"},
+        {"PositiveExponent",
+         {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x01, 0x03},
+         "1.5e3"},
+        {"NegativeExponent",
+         {0x01, 0x01, 0x05, 0x01, 0x00, 0x01, 0x00, 0x01, 0x01, 0xfc},
+         "5.0e-4"},
+        {"MaxExponentBytes",
+         {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x08, 0xfe, 0xff,
+          0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+         "1.0e-2"},
+        // A bejReal without a value is decoded as null.
+        {"Null", {}, "null"},
+    };
+
+    for (const auto& testCase : testCases)
+    {
+        SCOPED_TRACE(testCase.name);
+        auto stream = wrapDummySimpleChild(realSeq, realFmt, testCase.value);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)), 0);
+        EXPECT_EQ(decoder.getOutput(),
+                  "{\"SampleRealProperty\":" + testCase.expected + "}");
+    }
+}
+
+TEST(BejDecoderSecurityTest, MalformedBejRealRejected)
+{
+    auto inputsOrErr = loadInputs(dummySimpleTestFiles);
+    ASSERT_TRUE(inputsOrErr);
+    BejDictionaries dictionaries = makeDictionaries(*inputsOrErr);
+
+    // SampleRealProperty has seq=4 in DummySimple; bejReal format = 6 << 4.
+    constexpr uint8_t realSeq = 4;
+    constexpr uint8_t realFmt = 0x60;
+
+    const std::vector<std::vector<uint8_t>> malformedReals = {
+        // wholeLen nnint truncated / length byte 0xFF wraparound
+        {0x01},
+        {0x04, 0x01},
+        {0xFF},
+        // wholeLen nnint > 8 bytes
+        {0x09, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        // wholeByteLen > 8 bytes
+        {0x01, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x00, 0x00},
+        // whole bytes truncated
+        {0x01, 0x04, 0x01},
+        // Missing zeroCount
+        {0x01, 0x01, 0x01},
+        // Truncated zeroCount nnint
+        {0x01, 0x01, 0x01, 0x02, 0x00},
+        // zeroCount nnint > 8 bytes
+        {0x01, 0x01, 0x01, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0x05, 0x01,
+         0x00},
+        // zeroCount nnint length byte 0xFF
+        {0x01, 0x01, 0x01, 0xFF, 0x00},
+        // Missing fract
+        {0x01, 0x01, 0x01, 0x01, 0x00},
+        // Truncated fract nnint
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x02, 0x01},
+        // fract nnint > 8 bytes
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x09, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01,
+         0x00},
+        // fract nnint length byte 0xFF
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0xFF, 0x00},
+        // Missing expLen
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05},
+        // Truncated expLen nnint
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x02, 0x01},
+        // expLen nnint > 8 bytes
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x09, 0, 0, 0, 0, 0, 0, 0, 0,
+         0},
+        // expLen nnint length byte 0xFF
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0xFF, 0x00},
+        // expLen > 8 bytes
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x09, 0, 0, 0, 0, 0, 0,
+         0, 0, 0},
+        // exp bytes truncated
+        {0x01, 0x01, 0x01, 0x01, 0x00, 0x01, 0x05, 0x01, 0x02, 0x01},
+    };
+
+    for (size_t i = 0; i < malformedReals.size(); ++i)
+    {
+        auto stream = wrapDummySimpleChild(realSeq, realFmt, malformedReals[i]);
+        BejDecoderJson decoder;
+        EXPECT_EQ(decoder.decode(dictionaries, std::span(stream)),
+                  bejErrorInvalidSize)
+            << "case=" << i;
     }
 }
 

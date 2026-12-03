@@ -1,5 +1,7 @@
 #include "bej_common.h"
 
+#include <stdio.h>
+
 uint64_t bejGetUnsignedInteger(const uint8_t* bytes, uint8_t numOfBytes)
 {
     uint64_t num = 0;
@@ -16,6 +18,27 @@ uint64_t bejGetNnint(const uint8_t* nnint)
     // represent the value in little-endian format.
     const uint8_t size = *nnint;
     return bejGetUnsignedInteger(nnint + sizeof(uint8_t), size);
+}
+
+int bejGetNnintWithBoundsCheck(const uint8_t* nnint, uint32_t remaining,
+                               uint64_t* value)
+{
+    NULL_CHECK(nnint, "nnint in bejGetNnintWithBoundsCheck");
+    NULL_CHECK(value, "value in bejGetNnintWithBoundsCheck");
+    // Need at least the first byte, which holds the number of value bytes.
+    if (remaining < sizeof(uint8_t))
+    {
+        return bejErrorInvalidSize;
+    }
+    // Value cannot be larger than 8 bytes and all of the value bytes must be
+    // within the remaining bytes.
+    const uint8_t size = *nnint;
+    if (size > sizeof(uint64_t) || sizeof(uint8_t) + size > remaining)
+    {
+        return bejErrorInvalidSize;
+    }
+    *value = bejGetNnint(nnint);
+    return 0;
 }
 
 uint8_t bejGetNnintSize(const uint8_t* nnint)

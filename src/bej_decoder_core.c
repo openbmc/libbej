@@ -58,6 +58,30 @@ static int64_t bejGetIntegerValue(const uint8_t* bytes, uint8_t numOfBytes)
 }
 
 /**
+ * @brief Get the integer value from BEJ byte stream after checking that the
+ * value is within the remaining bytes.
+ *
+ * @param[in] bytes - pointer to a byte stream in little-endian format.
+ * @param[in] numOfBytes - number of bytes belongs to the value. Maximum value
+ * supported is 8 bytes.
+ * @param[in] remaining - number of valid bytes available from bytes.
+ * @param[out] value - if successful, signed 64bit representation of the value.
+ * @return 0 if successful. bejErrorInvalidSize if the value does not fit
+ * within the remaining bytes or if numOfBytes is larger than 8.
+ */
+static int bejGetIntegerValueWithBoundsCheck(const uint8_t* bytes,
+                                             uint64_t numOfBytes,
+                                             uint32_t remaining, int64_t* value)
+{
+    if (numOfBytes > sizeof(int64_t) || numOfBytes > remaining)
+    {
+        return bejErrorInvalidSize;
+    }
+    *value = bejGetIntegerValue(bytes, (uint8_t)numOfBytes);
+    return 0;
+}
+
+/**
  * @brief Get offsets of SFLV fields with respect to the enSegment start.
  *
  * @param[in] enSegment - a valid pointer to a start of a SFLV bejTuple.
@@ -644,25 +668,52 @@ static int bejHandleBejReal(struct BejHandleTypeFuncParam* params)
         // nnint      - fract
         // nnint      - Length of exp
         // bejInteger - exp (includes sign for the exponent)
-        uint8_t wholeByteLen = (uint8_t)bejGetNnint(params->sflv.value);
+        // Number of bytes in the real value that are not parsed yet.
+        uint32_t remaining = params->sflv.valueLength;
+
+        // Validate each field before stepping over it.
+        uint64_t wholeByteLen;
+        RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(params->sflv.value,
+                                                    remaining, &wholeByteLen));
         const uint8_t* wholeBejInt =
             params->sflv.value + bejGetNnintSize(params->sflv.value);
+        remaining -= bejGetNnintSize(params->sflv.value);
+        int64_t whole;
+        RETURN_IF_IERROR(bejGetIntegerValueWithBoundsCheck(
+            wholeBejInt, wholeByteLen, remaining, &whole));
+
         const uint8_t* fractZeroCountNnint = wholeBejInt + wholeByteLen;
+        remaining -= (uint32_t)wholeByteLen;
+        uint64_t zeroCount;
+        RETURN_IF_IERROR(bejGetNnintWithBoundsCheck(fractZeroCountNnint,
+                                                    remaining, &zeroCount));
+
         const uint8_t* fractNnint =
             fractZeroCountNnint + bejGetNnintSize(fractZeroCountNnint);
+        remaining -= bejGetNnintSize(fractZeroCountNnint);
+        uint64_t fract;
+        RETURN_IF_IERROR(
+            bejGetNnintWithBoundsCheck(fractNnint, remaining, &fract));
+
         const uint8_t* lenExpNnint = fractNnint + bejGetNnintSize(fractNnint);
+        remaining -= bejGetNnintSize(fractNnint);
+        uint64_t expLen;
+        RETURN_IF_IERROR(
+            bejGetNnintWithBoundsCheck(lenExpNnint, remaining, &expLen));
+
         const uint8_t* expBejInt = lenExpNnint + bejGetNnintSize(lenExpNnint);
+        remaining -= bejGetNnintSize(lenExpNnint);
+        int64_t exponent;
+        RETURN_IF_IERROR(bejGetIntegerValueWithBoundsCheck(
+            expBejInt, expLen, remaining, &exponent));
 
         struct BejReal realValue;
-        realValue.whole = bejGetIntegerValue(wholeBejInt, wholeByteLen);
-        realValue.zeroCount = bejGetNnint(fractZeroCountNnint);
-        realValue.fract = bejGetNnint(fractNnint);
-        realValue.expLen = (uint8_t)bejGetNnint(lenExpNnint);
-        if (realValue.expLen != 0)
-        {
-            realValue.exp = bejGetIntegerValue(
-                expBejInt, (uint8_t)bejGetNnint(lenExpNnint));
-        }
+        realValue.whole = whole;
+        realValue.zeroCount = zeroCount;
+        realValue.fract = fract;
+        realValue.expLen = (uint8_t)expLen;
+        // exponent is 0 when expLen is 0.
+        realValue.exp = exponent;
         RETURN_IF_CALLBACK_IERROR(params->decodedCallback->callbackReal,
                                   propName, &realValue,
                                   params->callbacksDataPtr);

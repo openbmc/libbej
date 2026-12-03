@@ -241,6 +241,21 @@ uint64_t bejGetUnsignedInteger(const uint8_t* bytes, uint8_t numOfBytes);
 uint64_t bejGetNnint(const uint8_t* nnint);
 
 /**
+ * @brief Get the value from nnint type after checking that the complete nnint
+ * is within the remaining bytes.
+ *
+ * @param[in] nnint - pointer to the start of the nnint.
+ * @param[in] remaining - number of valid bytes available from nnint.
+ * @param[out] value - if successful, unsigned 64bit representation of the
+ * value.
+ * @return 0 if successful. bejErrorNullParameter if nnint or value is NULL.
+ * bejErrorInvalidSize if the nnint does not fit within the remaining bytes or
+ * if its value is larger than 8 bytes.
+ */
+int bejGetNnintWithBoundsCheck(const uint8_t* nnint, uint32_t remaining,
+                               uint64_t* value);
+
+/**
  * @brief Get the size of the complete nnint.
  *
  * @param[in] nnint - pointer to a valid nnint.
