@@ -1,0 +1,7 @@
+Code-Review+2: Brandon Kim <brandonkim@google.com>
+Verified+1: OpenBMC CI <openbmcbump-ci@yahoo.com>
+Submitted-by: Kasun Athukorala <kasunath@google.com>
+Submitted-at: Mon, 07 Dec 2026 18:24:14 +0000
+Reviewed-on: https://gerrit.openbmc.org/c/openbmc/libbej/+/97925
+Project: openbmc/libbej
+Branch: refs/heads/main
